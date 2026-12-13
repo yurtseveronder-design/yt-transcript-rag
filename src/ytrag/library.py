@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from compact_rag import Document, Index
+from compact_rag import Document, Embedder, Index
 from compact_rag.generators import Generator
 from compact_rag.text import tokenize
 
@@ -125,10 +125,16 @@ class Library:
     ``compact_rag.Index.load``.
     """
 
-    def __init__(self, window: float = 90.0, step: float = 60.0, index: Index | None = None):
+    def __init__(
+        self,
+        window: float = 90.0,
+        step: float = 60.0,
+        index: Index | None = None,
+        embedder: Embedder | None = None,
+    ):
         self.window, self.step = window, step
         # Windows are sized by time, so the text chunker must not split them again.
-        self.index = index or Index(chunk_size=3000, overlap=0)
+        self.index = index or Index(chunk_size=3000, overlap=0, embedder=embedder)
         self._vocab: Counter[str] | None = None
         self._vocab_size = -1
 
@@ -292,5 +298,12 @@ class Library:
         self.index.save(path)
 
     @classmethod
-    def load(cls, path: str | os.PathLike, window: float = 90.0, step: float = 60.0) -> Library:
-        return cls(window, step, index=Index.load(path))
+    def load(
+        cls,
+        path: str | os.PathLike,
+        window: float = 90.0,
+        step: float = 60.0,
+        embedder: Embedder | None = None,
+    ) -> Library:
+        """Load a saved library. Pass the same embedder it was built with, if any."""
+        return cls(window, step, index=Index.load(path, embedder=embedder))

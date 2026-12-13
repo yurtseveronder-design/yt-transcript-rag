@@ -163,3 +163,96 @@ def test_topics_describe_each_video():
 def test_not_found_suggests_what_is_in_the_library():
     ans = _lib().ask("who won the world cup?")
     assert "pasta" in ans.text and not ans.grounded
+
+
+# --- optional semantic search -------------------------------------------------------------
+
+import json  # noqa: E402
+import threading  # noqa: E402
+from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
+
+from ytrag import OpenAICompatibleEmbedder  # noqa: E402
+
+# A toy "meaning" space: words in the same group get the same dimension.
+_GROUPS = [
+    {"ready", "float", "floats", "active", "doubled", "frothy"},
+    {"salt", "salty", "sea"},
+    {"tyre", "tire", "tube", "puncture"},
+]
+
+
+def _vec(text: str) -> list[float]:
+    words = text.lower().split()
+    hits = [float(sum(w in g for w in words)) for g in _GROUPS]
+    # Last dimension: all other words, so denser passages point more firmly at a group.
+    return [*hits, float(len(words) - sum(hits)) + 0.001]
+
+
+class FakeEmbedder:
+    name = "fake-meaning"
+
+    def __call__(self, texts):
+        return [_vec(t) for t in texts]
+
+
+def _semantic_lib() -> Library:
+    lib = Library(window=30, step=20, embedder=FakeEmbedder())
+    for f in sorted(CAPS.iterdir()):
+        lib.add_file(f)
+    return lib
+
+
+def test_embedder_finds_a_moment_the_keywords_miss():
+    # "frothy" is never said in any caption, so keyword search has nothing to go on...
+    assert not _lib().search("frothy", k=1)
+    # ...but in meaning-space it sits next to "floats"/"active" in the sourdough video.
+    hits = _semantic_lib().search("frothy", k=1)
+    assert hits[0].video_id == "SAMPLE00003"
+    assert "float" in hits[0].text
+
+
+def test_embedder_roundtrip_and_mismatch(tmp_path):
+    lib = _semantic_lib()
+    path = tmp_path / "lib.json"
+    lib.save(path)
+    again = Library.load(path, window=30, step=20, embedder=FakeEmbedder())
+    assert again.search("frothy", k=1)[0].video_id == "SAMPLE00003"
+
+    class Other(FakeEmbedder):
+        name = "other"
+
+    with pytest.raises(ValueError):
+        Library.load(path, embedder=Other())
+
+
+class _Handler(BaseHTTPRequestHandler):
+    seen: list = []
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        _Handler.seen.append((self.path, body["model"], len(body["input"])))
+        # Return rows out of order to check that "index" is honoured.
+        rows = [{"index": i, "embedding": [float(i), 1.0]} for i in range(len(body["input"]))]
+        payload = json.dumps({"data": rows[::-1]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *args):
+        pass
+
+
+def test_http_embedder_batches_and_orders():
+    server = HTTPServer(("127.0.0.1", 0), _Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        emb = OpenAICompatibleEmbedder(
+            "m", base_url=f"http://127.0.0.1:{server.server_port}/v1", api_key="", batch_size=2
+        )
+        vecs = emb(["a", "b", "c"])
+    finally:
+        server.shutdown()
+    assert vecs == [[0.0, 1.0], [1.0, 1.0], [0.0, 1.0]]
+    assert [x[2] for x in _Handler.seen] == [2, 1]
+    assert _Handler.seen[0][0] == "/v1/embeddings"

@@ -13,6 +13,7 @@ from compact_rag import AnthropicGenerator, GeneratorError, OpenAICompatibleGene
 
 from . import __version__
 from .captions import fmt_time
+from .embed import OpenAICompatibleEmbedder
 from .library import Library, snippet
 
 
@@ -26,6 +27,25 @@ def _generator(args: argparse.Namespace):
         return AnthropicGenerator(model=model)
     base = args.base_url or os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
     return OpenAICompatibleGenerator(model=model, base_url=base)
+
+
+def _embedder(args: argparse.Namespace):
+    model = args.embed_model or os.environ.get("YTRAG_EMBED_MODEL")
+    if not model:
+        return None
+    base = args.embed_base_url or os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
+    return OpenAICompatibleEmbedder(model=model, base_url=base)
+
+
+def _add_embed_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--embed-model",
+        help="embedding model for meaning-based search (or $YTRAG_EMBED_MODEL); "
+        "use the same one for add, search and ask",
+    )
+    parser.add_argument(
+        "--embed-base-url", help="OpenAI-compatible base URL for embeddings (e.g. Ollama)"
+    )
 
 
 def _print_moments(moments, query: str, as_json: bool) -> None:
@@ -62,9 +82,9 @@ def _print_moments(moments, query: str, as_json: bool) -> None:
 def _cmd_add(args: argparse.Namespace) -> int:
     out = Path(args.output)
     lib = (
-        Library.load(out, args.window, args.step)
+        Library.load(out, args.window, args.step, embedder=_embedder(args))
         if out.exists()
-        else Library(args.window, args.step)
+        else Library(args.window, args.step, embedder=_embedder(args))
     )
     paths: list[Path] = []
     for raw in args.files:
@@ -87,7 +107,7 @@ def _cmd_add(args: argparse.Namespace) -> int:
 
 
 def _cmd_search(args: argparse.Namespace) -> int:
-    lib = Library.load(args.library)
+    lib = Library.load(args.library, embedder=_embedder(args))
     for note in lib.rewrite(args.query)[1]:
         print(f"note: {note}", file=sys.stderr)
     moments = lib.search(args.query, k=args.k, video_id=args.video)
@@ -98,7 +118,7 @@ def _cmd_search(args: argparse.Namespace) -> int:
 
 
 def _cmd_ask(args: argparse.Namespace) -> int:
-    lib = Library.load(args.library)
+    lib = Library.load(args.library, embedder=_embedder(args))
     if not args.json:
         for note in lib.rewrite(args.question)[1]:
             print(f"note: {note}", file=sys.stderr)
@@ -151,6 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument(
         "-o", "--output", default="library.json", help="created, or extended if it exists"
     )
+    _add_embed_options(a)
     a.add_argument("--id", help="YouTube video id (single file only)")
     a.add_argument("--title", help="video title (single file only)")
     a.add_argument("--window", type=float, default=90.0, help="seconds of speech per passage")
@@ -162,6 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("query")
     s.add_argument("-k", type=int, default=5)
     s.add_argument("--video", help="only this video id")
+    _add_embed_options(s)
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=_cmd_search)
 
@@ -173,6 +195,7 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--model")
     q.add_argument("--base-url", help="OpenAI-compatible base URL (e.g. Ollama)")
     q.add_argument("--min-score", type=float, default=0.0)
+    _add_embed_options(q)
     q.add_argument("--json", action="store_true")
     q.set_defaults(func=_cmd_ask)
 

@@ -24,7 +24,7 @@ Sources:
 - Ranking is keyword-based (BM25), made a little forgiving: a word nobody says in your videos
   is matched to close spellings and word stems ("puncure" finds "puncture", "floating" finds
   "float"), and `ytrag videos` shows what each video is about. If nothing matches, you get the
-  topics in the library as hints. There are no synonyms, though. A question phrased very differently from the speaker's words
+  topics in the library as hints. Synonyms need the optional meaning-based search below. A question phrased very differently from the speaker's words
   can still miss; e.g. asking "ready" when the video says "floats in water".
 
 ## Install and try it
@@ -62,6 +62,27 @@ for m in lib.search("how do I ...", k=3):
     print(m.title, m.timestamp, m.url)
 answer = lib.ask("how do I ...")
 ```
+
+## Optional: meaning-based search
+
+By default search is keyword-based, so "is my starter ready?" can miss a video that says "drop it
+in water and see if it floats". Add an embedding model and search fuses keywords with meaning:
+
+```bash
+export OPENAI_API_KEY=...
+ytrag add captions/ -o lib.json --embed-model text-embedding-3-small
+ytrag ask lib.json "is my starter ready?" --embed-model text-embedding-3-small
+```
+
+Any OpenAI-compatible server works, including local ones, e.g. Ollama:
+`--embed-model nomic-embed-text --embed-base-url http://localhost:11434/v1`.
+
+- Use the **same model** for `add`, `search` and `ask`; a different one is refused. Libraries
+  built without embeddings can't be searched this way, so re-run `add` with the flag.
+- Captions are sent to the embedding provider you choose. Use a local model if that matters.
+- Embeddings are stored in the library file, so it gets larger.
+- Tested here with a stub server and a toy embedder, not yet against a real embedding model, so
+  how much it helps on your videos is something to check, not a promise.
 
 ## Options
 
