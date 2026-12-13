@@ -137,3 +137,29 @@ def test_cli_end_to_end(tmp_path, capsys):
     assert main(["search", str(out), "sourdough starter", "--json"]) == 0
     assert "SAMPLE00003" in capsys.readouterr().out
     assert main(["ask", str(out), "how much salt for the water?"]) == 0
+
+
+def test_rewrite_fixes_typos_and_stems_but_leaves_good_words():
+    lib = _lib()
+    q, notes = lib.rewrite("puncure kit")
+    assert "puncture" in q and notes
+    q, _ = lib.rewrite("floating test")
+    assert "float" in q.split()
+    same, none = lib.rewrite("salt water")
+    assert same == "salt water" and not none
+
+
+def test_typo_still_finds_the_video():
+    assert _lib().search("puncure", k=1)[0].video_id == "SAMPLE00002"
+
+
+def test_topics_describe_each_video():
+    tops = _lib().topics(n=6)
+    assert "pasta" in tops["SAMPLE00001"]
+    assert "tyre" in tops["SAMPLE00002"]
+    assert not {"four", "once"} & set(tops["SAMPLE00003"])
+
+
+def test_not_found_suggests_what_is_in_the_library():
+    ans = _lib().ask("who won the world cup?")
+    assert "pasta" in ans.text and not ans.grounded

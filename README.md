@@ -21,8 +21,11 @@ Sources:
 - The default offline answerer is *extractive*: it quotes the best-matching stretch of speech. It
   can pick a so-so stretch on unpunctuated captions. For real answers use `--llm anthropic` or
   `--llm openai` (needs your own API key); the links to the source moments stay the same.
-- Ranking is keyword-based (BM25). A question phrased very differently from the speaker's words
-  can miss; e.g. asking "ready" when the video says "floats in water".
+- Ranking is keyword-based (BM25), made a little forgiving: a word nobody says in your videos
+  is matched to close spellings and word stems ("puncure" finds "puncture", "floating" finds
+  "float"), and `ytrag videos` shows what each video is about. If nothing matches, you get the
+  topics in the library as hints. There are no synonyms, though. A question phrased very differently from the speaker's words
+  can still miss; e.g. asking "ready" when the video says "floats in water".
 
 ## Install and try it
 

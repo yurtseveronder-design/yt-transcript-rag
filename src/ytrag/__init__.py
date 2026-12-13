@@ -1,6 +1,6 @@
 """ytrag: search and ask questions across video captions, with timestamped links."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from .captions import Cue, build_windows, fmt_time, parse_captions
 from .library import Library, Moment, SnippetGenerator, VideoAnswer, guess_id_and_title, snippet

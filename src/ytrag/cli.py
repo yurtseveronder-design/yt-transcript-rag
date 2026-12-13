@@ -88,12 +88,20 @@ def _cmd_add(args: argparse.Namespace) -> int:
 
 def _cmd_search(args: argparse.Namespace) -> int:
     lib = Library.load(args.library)
-    _print_moments(lib.search(args.query, k=args.k, video_id=args.video), args.query, args.json)
+    for note in lib.rewrite(args.query)[1]:
+        print(f"note: {note}", file=sys.stderr)
+    moments = lib.search(args.query, k=args.k, video_id=args.video)
+    _print_moments(moments, args.query, args.json)
+    if not moments and not args.json:
+        print(lib._not_found())
     return 0
 
 
 def _cmd_ask(args: argparse.Namespace) -> int:
     lib = Library.load(args.library)
+    if not args.json:
+        for note in lib.rewrite(args.question)[1]:
+            print(f"note: {note}", file=sys.stderr)
     ans = lib.ask(args.question, _generator(args), k=args.k, min_score=args.min_score)
     if args.json:
         print(
@@ -120,9 +128,12 @@ def _cmd_ask(args: argparse.Namespace) -> int:
 
 
 def _cmd_videos(args: argparse.Namespace) -> int:
-    vids = Library.load(args.library).videos()
+    lib = Library.load(args.library)
+    vids, tops = lib.videos(), lib.topics(n=6)
     for vid, v in sorted(vids.items(), key=lambda kv: kv[1]["title"].lower()):
         print(f"{vid}  {v['title']}  ({v['passages']} passages, {fmt_time(v['seconds'])})")
+        if tops.get(vid):
+            print(f"    about: {', '.join(tops[vid])}")
     if not vids:
         print("Library is empty.")
     return 0
